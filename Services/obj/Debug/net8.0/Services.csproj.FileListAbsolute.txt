@@ -1,0 +1,12 @@
+D:\dd\Services\bin\Debug\net8.0\Services.deps.json
+D:\dd\Services\bin\Debug\net8.0\Services.dll
+D:\dd\Services\bin\Debug\net8.0\Services.pdb
+D:\dd\Services\obj\Debug\net8.0\Services.csproj.AssemblyReference.cache
+D:\dd\Services\obj\Debug\net8.0\Services.GeneratedMSBuildEditorConfig.editorconfig
+D:\dd\Services\obj\Debug\net8.0\Services.AssemblyInfoInputs.cache
+D:\dd\Services\obj\Debug\net8.0\Services.AssemblyInfo.cs
+D:\dd\Services\obj\Debug\net8.0\Services.csproj.CoreCompileInputs.cache
+D:\dd\Services\obj\Debug\net8.0\Services.dll
+D:\dd\Services\obj\Debug\net8.0\refint\Services.dll
+D:\dd\Services\obj\Debug\net8.0\Services.pdb
+D:\dd\Services\obj\Debug\net8.0\ref\Services.dll

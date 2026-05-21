@@ -1,0 +1,52 @@
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<canvas id="@CanvasId" height="@HeightPx"></canvas>
+
+@code {
+    [Parameter] public string CanvasId { get; set; } = $"chart-{Guid.NewGuid():N}";
+    [Parameter] public string ChartType { get; set; } = "bar";
+    [Parameter] public string[] Labels { get; set; } = [];
+    [Parameter] public decimal[] Values { get; set; } = [];
+    [Parameter] public string DatasetLabel { get; set; } = "Valeur (TND)";
+    [Parameter] public int HeightPx { get; set; } = 280;
+    [Parameter] public string[]? BackgroundColors { get; set; }
+
+    private bool _rendered;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Labels.Length == 0 || Values.Length == 0) return;
+
+        var colors = BackgroundColors ?? ["rgba(13,110,253,0.65)", "rgba(25,135,84,0.65)", "rgba(255,193,7,0.75)", "rgba(220,53,69,0.65)"];
+        var data = Values.Select(v => (double)v).ToArray();
+        var isPie = ChartType is "pie" or "doughnut";
+        var bgColors = isPie ? colors.Take(Labels.Length).ToArray() : new[] { colors[0] };
+
+        await JS.InvokeVoidAsync("chartHelper.createChart", CanvasId, new
+        {
+            type = ChartType,
+            data = new
+            {
+                labels = Labels,
+                datasets = new[]
+                {
+                    new
+                    {
+                        label = DatasetLabel,
+                        data,
+                        backgroundColor = (object)bgColors
+                    }
+                }
+            },
+            options = new { responsive = true, plugins = new { legend = new { position = "bottom" } } }
+        });
+        _rendered = true;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_rendered)
+            await JS.InvokeVoidAsync("chartHelper.destroyChart", CanvasId);
+    }
+}

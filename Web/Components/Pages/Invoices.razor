@@ -1,0 +1,105 @@
+@page "/invoices"
+@rendermode InteractiveServer
+@inject IInvoiceRepository Repository
+@inject NavigationManager Nav
+
+<PageTitle>Factures</PageTitle>
+
+<h1>Gestion des factures</h1>
+
+<div class="row g-2 mb-3">
+    <div class="col-md-3">
+        <input class="form-control" placeholder="N° ou client…" @bind="_search" />
+    </div>
+    <div class="col-md-2">
+        <InputDate @bind-Value="_from" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <InputDate @bind-Value="_to" class="form-control" />
+    </div>
+    <div class="col-md-2">
+        <select class="form-select" @bind="_statusFilter">
+            <option value="">Tous statuts</option>
+            @foreach (InvoiceStatus s in Enum.GetValues<InvoiceStatus>())
+            {
+                <option value="@s">@s</option>
+            }
+        </select>
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+        <button class="btn btn-outline-primary" @onclick="LoadAsync">Filtrer</button>
+        <button class="btn btn-success ms-auto" @onclick="GoCreate">Nouvelle facture</button>
+    </div>
+</div>
+
+<ValidationSummaryPanel @bind-Message="_error" />
+
+<div class="table-responsive">
+    <table class="table table-striped table-hover align-middle">
+        <thead>
+            <tr>
+                <th>N°</th>
+                <th>Date</th>
+                <th>Client</th>
+                <th>Statut</th>
+                <th class="text-end">TTC</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var inv in _items)
+            {
+                var lines = inv.Lines.Select(l => new InvoiceLineDto(l.Id, l.ProductId, l.Product?.Name ?? "", l.Quantity, l.UnitPriceHT, l.TvaRate)).ToList();
+                var totals = InvoiceCalculator.CalculateTotals(lines, inv.TimbreFiscal);
+                <tr>
+                    <td>@inv.Number</td>
+                    <td>@inv.Date.ToString("dd/MM/yyyy")</td>
+                    <td>@(inv.Client?.Name ?? "—")</td>
+                    <td><span class="badge bg-secondary">@inv.Status</span></td>
+                    <td class="text-end">@FormatTnd(totals.TotalTTC)</td>
+                    <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-primary" @onclick="() => GoEdit(inv.Id)">Modifier</button>
+                        <button class="btn btn-sm btn-outline-danger" @onclick="() => DeleteAsync(inv.Id)">Supprimer</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    private List<Invoice> _items = [];
+    private string? _search;
+    private DateTime? _from;
+    private DateTime? _to;
+    private string _statusFilter = "";
+    private string? _error;
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        InvoiceStatus? status = string.IsNullOrWhiteSpace(_statusFilter)
+            ? null
+            : Enum.Parse<InvoiceStatus>(_statusFilter, ignoreCase: true);
+        _items = await Repository.GetAllAsync(_from, _to, _search, status);
+    }
+
+    private void GoCreate() => Nav.NavigateTo("/invoices/edit");
+    private void GoEdit(int id) => Nav.NavigateTo($"/invoices/edit/{id}");
+
+    private async Task DeleteAsync(int id)
+    {
+        try
+        {
+            await Repository.DeleteAsync(id);
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private static string FormatTnd(decimal v) => Services.Common.Tnd.Format(v);
+}

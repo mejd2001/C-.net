@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "iIxNS/WqPtw=",
+  "success": true,
+  "projectFilePath": "D:\\dd\\Services\\Services.csproj",
+  "expectedPackageFiles": [
+    "C:\\Users\\Mejd\\.nuget\\packages\\microsoft.extensions.dependencyinjection.abstractions\\8.0.0\\microsoft.extensions.dependencyinjection.abstractions.8.0.0.nupkg.sha512",
+    "C:\\Users\\Mejd\\.nuget\\packages\\system.componentmodel.annotations\\5.0.0\\system.componentmodel.annotations.5.0.0.nupkg.sha512"
+  ],
+  "logs": []
+}

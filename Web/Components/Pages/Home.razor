@@ -1,0 +1,185 @@
+﻿@page "/"
+@rendermode InteractiveServer
+@inject IAnalyticsService Analytics
+@inject IProductRepository Products
+
+<PageTitle>Tableau de bord</PageTitle>
+
+<h1>Tableau de bord analytique</h1>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <label class="form-label">Du</label>
+        <InputDate @bind-Value="_from" class="form-control" />
+    </div>
+    <div class="col-md-4">
+        <label class="form-label">Au</label>
+        <InputDate @bind-Value="_to" class="form-control" />
+    </div>
+    <div class="col-md-4 d-flex align-items-end">
+        <button class="btn btn-primary w-100" @onclick="LoadAsync" disabled="@_loading">Actualiser</button>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <p><em>Chargement des indicateurs…</em></p>
+}
+else if (_sales is not null && _vat is not null)
+{
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card border-primary h-100">
+                <div class="card-body">
+                    <h6 class="text-muted">CA HT</h6>
+                    <p class="display-6 mb-0">@FormatTnd(_sales.TotalHt)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-success h-100">
+                <div class="card-body">
+                    <h6 class="text-muted">CA TTC</h6>
+                    <p class="display-6 mb-0">@FormatTnd(_sales.TotalTtc)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-warning h-100">
+                <div class="card-body">
+                    <h6 class="text-muted">TVA collectée</h6>
+                    <p class="display-6 mb-0">@FormatTnd(_vat.TotalVat)</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card border-info h-100">
+                <div class="card-body">
+                    <h6 class="text-muted">Timbre fiscal</h6>
+                    <p class="display-6 mb-0">@FormatTnd(_vat.TotalTimbre)</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4 mb-4">
+        <div class="col-lg-7">
+            <div class="card h-100">
+                <div class="card-header">Ventes mensuelles (HT / TTC)</div>
+                <div class="card-body">
+                    @if (_monthlyLabels.Length > 0)
+                    {
+                        <ChartCanvas @key="@($"m-{_monthlyLabels.Length}-{_sales.TotalHt}")" CanvasId="chart-monthly" ChartType="bar"
+                                     Labels="_monthlyLabels" Values="_monthlyHt"
+                                     DatasetLabel="Total HT (TND)" />
+                    }
+                    else
+                    {
+                        <p class="text-muted">Aucune vente sur la période.</p>
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header">Répartition TVA par taux</div>
+                <div class="card-body">
+                    @if (_vatLabels.Length > 0)
+                    {
+                        <ChartCanvas CanvasId="chart-vat" ChartType="doughnut"
+                                     Labels="_vatLabels" Values="_vatValues"
+                                     DatasetLabel="TVA (TND)" />
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header">Top clients (HT)</div>
+                <div class="card-body">
+                    @if (_topClientLabels.Length > 0)
+                    {
+                        <ChartCanvas CanvasId="chart-clients" ChartType="bar"
+                                     Labels="_topClientLabels" Values="_topClientValues"
+                                     DatasetLabel="HT (TND)" />
+                    }
+                </div>
+            </div>
+        </div>
+        <div class="col-lg-6">
+            <div class="card h-100">
+                <div class="card-header">Top produits (HT)</div>
+                <div class="card-body">
+                    @if (_topProductLabels.Length > 0)
+                    {
+                        <ChartCanvas CanvasId="chart-products" ChartType="bar"
+                                     Labels="_topProductLabels" Values="_topProductValues"
+                                     DatasetLabel="HT (TND)" />
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+
+    @if (_lowStock.Count > 0)
+    {
+        <div class="alert alert-warning mt-4" role="alert">
+            <strong>Extension décisionnelle — alertes stock :</strong>
+            @(_lowStock.Count) produit(s) sous le seuil de @LowStockThreshold unités :
+            @string.Join(", ", _lowStock.Select(p => $"{p.Name} ({p.StockQuantity:F3})"))
+        </div>
+    }
+}
+
+@code {
+    private const decimal LowStockThreshold = 10m;
+    private DateTime? _from = DateTime.Today.AddMonths(-6);
+    private DateTime? _to = DateTime.Today;
+    private bool _loading = true;
+    private SalesSummary? _sales;
+    private VatSummary? _vat;
+    private List<Product> _lowStock = [];
+
+    private string[] _monthlyLabels = [];
+    private decimal[] _monthlyHt = [];
+    private string[] _vatLabels = [];
+    private decimal[] _vatValues = [];
+    private string[] _topClientLabels = [];
+    private decimal[] _topClientValues = [];
+    private string[] _topProductLabels = [];
+    private decimal[] _topProductValues = [];
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        StateHasChanged();
+
+        var range = new DateRange(_from, _to);
+        _sales = await Analytics.GetSalesSummaryAsync(range);
+        _vat = await Analytics.GetVatSummaryAsync(range);
+
+        _monthlyLabels = _sales.Monthly.Select(m => $"{m.Month:00}/{m.Year}").ToArray();
+        _monthlyHt = _sales.Monthly.Select(m => m.TotalHt).ToArray();
+
+        _vatLabels = _vat.VatByRate.Keys.OrderBy(r => r).Select(r => $"TVA {(int)r}%").ToArray();
+        _vatValues = _vat.VatByRate.Keys.OrderBy(r => r).Select(r => _vat.VatByRate[r]).ToArray();
+
+        _topClientLabels = _sales.TopClientsByHt.Select(x => x.Label).ToArray();
+        _topClientValues = _sales.TopClientsByHt.Select(x => x.Value).ToArray();
+
+        _topProductLabels = _sales.TopProductsByHt.Select(x => x.Label).ToArray();
+        _topProductValues = _sales.TopProductsByHt.Select(x => x.Value).ToArray();
+
+        var allProducts = await Products.GetAllAsync();
+        _lowStock = allProducts.Where(p => p.StockQuantity < LowStockThreshold).OrderBy(p => p.StockQuantity).ToList();
+
+        _loading = false;
+    }
+
+    private static string FormatTnd(decimal v) => Services.Common.Tnd.Format(v) + " TND";
+}

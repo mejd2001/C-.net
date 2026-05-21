@@ -1,0 +1,241 @@
+@page "/invoices/edit"
+@page "/invoices/edit/{Id:int}"
+@rendermode InteractiveServer
+@inject IInvoiceRepository Invoices
+@inject IClientRepository Clients
+@inject IProductRepository Products
+@inject NavigationManager Nav
+
+<PageTitle>@(_isNew ? "Nouvelle facture" : "Modifier facture")</PageTitle>
+
+<h1>@(_isNew ? "Nouvelle facture" : $"Facture {_model.Number}")</h1>
+
+<ValidationSummaryPanel @bind-Message="_error" />
+
+@if (_loading)
+{
+    <p><em>Chargement…</em></p>
+}
+else
+{
+    <EditForm Model="_model" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="row g-3 mb-3">
+            <div class="col-md-3">
+                <label class="form-label">Numéro</label>
+                <InputText @bind-Value="_model.Number" class="form-control" readonly="@_isNew" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Date</label>
+                <InputDate @bind-Value="_dateOnly" class="form-control" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Client</label>
+                <InputSelect @bind-Value="_model.ClientId" class="form-select">
+                    <option value="0">— Sélectionner —</option>
+                    @foreach (var c in _clientList)
+                    {
+                        <option value="@c.Id">@c.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => _model.ClientId" />
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Statut</label>
+                <InputSelect @bind-Value="_model.Status" class="form-select">
+                    @foreach (InvoiceStatus s in Enum.GetValues<InvoiceStatus>())
+                    {
+                        <option value="@s">@s</option>
+                    }
+                </InputSelect>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">Timbre fiscal</label>
+                <InputNumber @bind-Value="_model.TimbreFiscal" class="form-control" />
+            </div>
+        </div>
+
+        <h5>Lignes</h5>
+        <table class="table table-sm">
+            <thead>
+                <tr>
+                    <th>Produit</th>
+                    <th class="text-end">Qté</th>
+                    <th class="text-end">Prix HT</th>
+                    <th>TVA</th>
+                    <th class="text-end">Total HT</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var i = 0; i < _lines.Count; i++)
+                {
+                    var idx = i;
+                    var line = _lines[idx];
+                    <tr>
+                        <td>
+                            <select class="form-select form-select-sm" value="@line.ProductId"
+                                    @onchange="e => OnProductChanged(idx, e)">
+                                <option value="0">—</option>
+                                @foreach (var p in _productList)
+                                {
+                                    <option value="@p.Id">@p.Name</option>
+                                }
+                            </select>
+                        </td>
+                        <td><input type="number" step="0.001" class="form-control form-control-sm text-end"
+                                   @bind="line.Quantity" /></td>
+                        <td><input type="number" step="0.001" class="form-control form-control-sm text-end"
+                                   @bind="line.UnitPriceHT" /></td>
+                        <td>
+                            <select class="form-select form-select-sm" @bind="line.TvaRate">
+                                @foreach (TvaRate r in Enum.GetValues<TvaRate>())
+                                {
+                                    <option value="@r">@((int)r)%</option>
+                                }
+                            </select>
+                        </td>
+                        <td class="text-end">@FormatTnd(InvoiceCalculator.LineTotalHT(line.Quantity, line.UnitPriceHT))</td>
+                        <td><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => _lines.RemoveAt(idx)">×</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <button type="button" class="btn btn-outline-secondary btn-sm mb-3" @onclick="AddLine">+ Ligne</button>
+
+        @if (_totals is not null)
+        {
+            <div class="card bg-light mb-3">
+                <div class="card-body row">
+                    <div class="col"><strong>Total HT :</strong> @FormatTnd(_totals.TotalHT)</div>
+                    <div class="col"><strong>TVA :</strong> @FormatTnd(_totals.TotalTva)</div>
+                    <div class="col"><strong>Timbre :</strong> @FormatTnd(_model.TimbreFiscal)</div>
+                    <div class="col"><strong>TTC :</strong> @FormatTnd(_totals.TotalTTC)</div>
+                </div>
+            </div>
+        }
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@_saving">Enregistrer</button>
+            <button type="button" class="btn btn-secondary" @onclick="GoBack">Retour</button>
+        </div>
+    </EditForm>
+}
+
+@code {
+    [Parameter] public int? Id { get; set; }
+
+    private Invoice _model = new() { Date = DateTime.Today, TimbreFiscal = 1m, Status = InvoiceStatus.Draft };
+    private List<InvoiceLine> _lines = [];
+    private List<Client> _clientList = [];
+    private List<Product> _productList = [];
+    private bool _isNew = true;
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+    private InvoiceTotals? _totals;
+
+    private DateTime _dateOnly
+    {
+        get => _model.Date.Date;
+        set => _model.Date = value;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _clientList = await Clients.GetAllAsync();
+        _productList = await Products.GetAllAsync();
+
+        if (Id is null or 0)
+        {
+            _isNew = true;
+            _model.Number = await Invoices.GetNextInvoiceNumberAsync(DateTime.Today);
+            _lines.Add(new InvoiceLine { Quantity = 1m, TvaRate = TvaRate.Tva19 });
+        }
+        else
+        {
+            _isNew = false;
+            var existing = await Invoices.GetByIdAsync(Id.Value);
+            if (existing is null)
+            {
+                Nav.NavigateTo("/invoices");
+                return;
+            }
+            _model = existing;
+            _lines = existing.Lines.Select(l => new InvoiceLine
+            {
+                Id = l.Id,
+                ProductId = l.ProductId,
+                Quantity = l.Quantity,
+                UnitPriceHT = l.UnitPriceHT,
+                TvaRate = l.TvaRate
+            }).ToList();
+        }
+
+        RecalcTotals();
+        _loading = false;
+    }
+
+    private void OnProductChanged(int index, ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var productId) || productId == 0) return;
+        var product = _productList.FirstOrDefault(p => p.Id == productId);
+        if (product is null) return;
+
+        var line = _lines[index];
+        line.ProductId = productId;
+        line.UnitPriceHT = product.UnitPriceHT;
+        line.TvaRate = product.TvaRate;
+        RecalcTotals();
+    }
+
+    private void AddLine()
+    {
+        _lines.Add(new InvoiceLine { Quantity = 1m, TvaRate = TvaRate.Tva19 });
+        RecalcTotals();
+    }
+
+    private void RecalcTotals()
+    {
+        var dtos = _lines
+            .Where(l => l.ProductId > 0)
+            .Select(l => new InvoiceLineDto(0, l.ProductId, "", l.Quantity, l.UnitPriceHT, l.TvaRate));
+        _totals = InvoiceCalculator.CalculateTotals(dtos, _model.TimbreFiscal);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_lines.Count == 0 || _lines.All(l => l.ProductId == 0))
+        {
+            _error = "Ajoutez au moins une ligne de facture.";
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            _model.Lines = _lines.Where(l => l.ProductId > 0).ToList();
+            if (_isNew)
+                await Invoices.AddAsync(_model);
+            else
+                await Invoices.UpdateAsync(_model);
+            Nav.NavigateTo("/invoices");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void GoBack() => Nav.NavigateTo("/invoices");
+
+    private static string FormatTnd(decimal v) => Services.Common.Tnd.Format(v);
+}
